@@ -112,6 +112,8 @@ def resultado_valido(nome):
                 "numero_nf": "000111175",
                 "serie": "4",
                 "numero_frete": "3123685148",
+                "data_entrega": "03/12/2026",
+                "recebedor": "Maria da Silva",
                 "revisar_manualmente": False,
                 "campos_revisao": [],
             }
@@ -131,7 +133,7 @@ def resultado_pendente(nome):
                 "serie": "4",
                 "numero_frete": None,
                 "revisar_manualmente": True,
-                "campos_revisao": ["numero_frete"],
+                "campos_revisao": ["numero_nf_duvidosa"],
             }
         ],
         "pendencias": [],
@@ -364,3 +366,49 @@ def test_lote_processa_documentos_prontos(
     assert all(item["sucesso"] for item in resultados)
     assert (ambiente["processados"] / primeiro.name).exists()
     assert (ambiente["processados"] / segundo.name).exists()
+
+
+
+def test_validador_permite_processamento_com_campos_opcionais_ausentes(
+    ambiente,
+    monkeypatch,
+):
+    documento = criar_documento(ambiente["recebidos"])
+    resultado_ocr = resultado_valido(documento.name)
+
+    comprovante = resultado_ocr["comprovantes"][0]
+    comprovante["data_entrega"] = None
+    comprovante["recebedor"] = None
+    comprovante["serie"] = None
+
+    comprovante["revisar_manualmente"] = False
+    comprovante["campos_revisao"] = []
+
+    configurar_leitura(monkeypatch, resultado_ocr)
+
+    leitor = SimpleNamespace(
+        read=lambda caminho: criar_leitura(caminho.name)
+    )
+
+    processor = PODProcessor(
+        file_manager=ambiente["manager"],
+        document_reader=leitor,
+        resultados_dir=ambiente["resultados"],
+    )
+
+    resultado = processor.processar_documento(documento)
+
+    assert resultado["status"] == "processado"
+    assert (ambiente["processados"] / documento.name).exists()
+
+    dados = json.loads(
+        Path(resultado["resultado_json"]).read_text(encoding="utf-8")
+    )
+
+    comprovante = dados["comprovantes"][0]
+
+    assert comprovante["numero_nf"] == "000111175"
+    assert comprovante["serie"] is None
+    assert comprovante["data_entrega"] is None
+    assert comprovante["recebedor"] is None
+    assert comprovante["revisar_manualmente"] is False

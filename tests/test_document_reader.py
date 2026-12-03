@@ -1,4 +1,5 @@
 import hashlib
+from pathlib import Path
 import pytest
 import fitz
 from PIL import Image
@@ -14,6 +15,7 @@ def test_le_imagem_png(tmp_path):
 
     assert resultado.document_type == "imagem"
     assert resultado.page_count == 1
+    assert resultado.has_scanned_pages is True
     assert resultado.sha256 == hashlib.sha256(arquivo.read_bytes()).hexdigest()
 
 
@@ -79,3 +81,53 @@ def test_hash_igual_para_arquivos_identicos(tmp_path):
 
     reader = DocumentReader(tmp_path / "render")
     assert reader.read(primeiro).sha256 == reader.read(segundo).sha256
+
+
+
+def test_pdf_misto_usa_texto_digital_e_ocr_nas_paginas_escaneadas(
+    tmp_path,
+    monkeypatch,
+):
+    from types import SimpleNamespace
+
+    arquivo = tmp_path / "misto.pdf"
+    pdf = fitz.open()
+    pagina_digital = pdf.new_page()
+    pagina_digital.insert_text(
+        (72, 72),
+        "COMPROVANTE DE ENTREGA - NOTA FISCAL 000123456",
+    )
+    pdf.new_page()
+    pdf.save(arquivo)
+    pdf.close()
+
+    reader = DocumentReader(
+        render_dir=tmp_path / "render",
+        ocr_enabled=True,
+        ocr_text_dir=tmp_path / "ocr",
+    )
+    chamadas = []
+
+    def ocr_fake(caminho):
+        chamadas.append(Path(caminho).name)
+        return SimpleNamespace(
+            text="TEXTO OCR DA PAGINA ESCANEADA",
+            mean_confidence=88.0,
+            recognized_words=5,
+            total_words=6,
+        )
+
+    reader.ocr = SimpleNamespace(
+        extract_text_with_confidence=ocr_fake
+    )
+
+    resultado = reader.read(arquivo)
+
+    assert resultado.is_scanned is False
+    assert resultado.has_scanned_pages is True
+    assert len(resultado.rendered_pages) == 1
+    assert chamadas == ["pagina_002.png"]
+    assert "COMPROVANTE DE ENTREGA" in resultado.page_results[0]["text"]
+    assert "TEXTO OCR DA PAGINA ESCANEADA" in resultado.page_results[1]["text"]
+    assert resultado.page_results[0]["confidence"] is None
+    assert resultado.page_results[1]["confidence"] == 88.0

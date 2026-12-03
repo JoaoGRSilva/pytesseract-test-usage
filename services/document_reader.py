@@ -27,6 +27,7 @@ class DocumentReadResult:
     is_scanned: bool
     rendered_pages: list[Path] = field(default_factory=list)
     page_results: list[dict] = field(default_factory=list)
+    has_scanned_pages: bool = False
     mean_confidence: float = 0.0
     ocr_text_path: str | None = None
 
@@ -157,6 +158,7 @@ class DocumentReader:
                 page_results
             ),
             ocr_text_path=text_path,
+            has_scanned_pages=True,
         )
 
     def _read_pdf(
@@ -166,7 +168,6 @@ class DocumentReader:
     ) -> DocumentReadResult:
         try:
             document = fitz.open(path)
-
         except Exception as exc:
             raise DocumentReadError(
                 f"Não foi possível abrir o PDF: {path.name}"
@@ -174,78 +175,75 @@ class DocumentReader:
 
         with document:
             page_count = len(document)
-
             if page_count == 0:
-                raise DocumentReadError(
-                    f"PDF sem páginas: {path.name}"
-                )
+                raise DocumentReadError(f"PDF sem páginas: {path.name}")
 
-            digital_text = "\n".join(
-                page.get_text("text")
+            textos_digitais = [
+                page.get_text("text").strip()
                 for page in document
-            ).strip()
+            ]
+            precisa_ocr = [
+                len("".join(texto.split())) < 20
+                for texto in textos_digitais
+            ]
+            has_scanned_pages = any(precisa_ocr)
+            is_scanned = all(precisa_ocr)
 
-            compact_text = "".join(digital_text.split())
-            is_scanned = len(compact_text) < 20
+            indices_escaneados = [
+                indice
+                for indice, precisa in enumerate(precisa_ocr)
+                if precisa
+            ]
+            rendered_pages = (
+                self._render_pdf(document, sha256, indices_escaneados)
+                if has_scanned_pages
+                else []
+            )
+            imagens_por_pagina = {
+                indice: imagem
+                for indice, imagem in zip(
+                    indices_escaneados,
+                    rendered_pages,
+                )
+            }
 
-            rendered_pages = []
             page_results = []
+            if self.ocr_enabled:
+                for indice, texto_digital in enumerate(textos_digitais):
+                    if precisa_ocr[indice]:
+                        imagem = imagens_por_pagina[indice]
+                        ocr_result = self.ocr.extract_text_with_confidence(
+                            imagem
+                        )
+                        texto_pagina = ocr_result.text
+                        confianca = ocr_result.mean_confidence
+                        palavras_reconhecidas = ocr_result.recognized_words
+                        total_palavras = ocr_result.total_words
+                    else:
+                        texto_pagina = texto_digital
+                        confianca = None
+                        palavras_reconhecidas = 0
+                        total_palavras = 0
 
-            if is_scanned:
-                rendered_pages = self._render_pdf(
-                    document,
-                    sha256,
+                    page_results.append({
+                        "page": indice + 1,
+                        "text": texto_pagina,
+                        "confidence": confianca,
+                        "recognized_words": palavras_reconhecidas,
+                        "total_words": total_palavras,
+                    })
+
+                text = "\\n\\n".join(
+                    item["text"] for item in page_results
+                )
+            else:
+                # Mantém o comportamento sem OCR: texto digital disponível,
+                # páginas escaneadas são renderizadas para processamento futuro.
+                text = "\\n\\n".join(
+                    texto for texto in textos_digitais if texto
                 )
 
-                if self.ocr_enabled:
-                    for index, page_path in enumerate(
-                        rendered_pages,
-                        start=1,
-                    ):
-                        result = self.ocr.extract_text_with_confidence(
-                            page_path
-                        )
-
-                        page_results.append(
-                            {
-                                "page": index,
-                                "text": result.text,
-                                "confidence": result.mean_confidence,
-                                "recognized_words": result.recognized_words,
-                                "total_words": result.total_words,
-                            }
-                        )
-
-                    text = "\n\n".join(
-                        result["text"]
-                        for result in page_results
-                    )
-
-                else:
-                    text = ""
-
-            else:
-                text = digital_text
-
-                if self.ocr_enabled:
-                    page_results = [
-                        {
-                            "page": index,
-                            "text": page.get_text("text").strip(),
-                            "confidence": None,
-                            "recognized_words": 0,
-                            "total_words": 0,
-                        }
-                        for index, page in enumerate(
-                            document,
-                            start=1,
-                        )
-                    ]
-
-        text_path = self._save_ocr_text(
-            sha256,
-            page_results,
-        )
+        text_path = self._save_ocr_text(sha256, page_results)
 
         return DocumentReadResult(
             filename=path.name,
@@ -258,17 +256,17 @@ class DocumentReader:
             is_scanned=is_scanned,
             rendered_pages=rendered_pages,
             page_results=page_results,
-            mean_confidence=self._calculate_mean_confidence(
-                page_results
-            ),
+            mean_confidence=self._calculate_mean_confidence(page_results),
             ocr_text_path=text_path,
+            has_scanned_pages=has_scanned_pages,
         )
 
     def _render_pdf(
         self,
         document: fitz.Document,
         sha256: str,
-    ) -> list[str]:
+        page_indices: list[int] | None = None,
+    ) -> list[Path]:
         output_dir = self.render_dir / sha256
         output_dir.mkdir(
             parents=True,
@@ -280,17 +278,22 @@ class DocumentReader:
         zoom = self.render_dpi / 72
         matrix = fitz.Matrix(zoom, zoom)
 
-        for index, page in enumerate(
-            document,
-            start=1,
-        ):
+        indices = (
+            page_indices
+            if page_indices is not None
+            else list(range(len(document)))
+        )
+
+        for indice in indices:
+            page = document[indice]
+            numero_pagina = indice + 1
             pixmap = page.get_pixmap(
                 matrix=matrix,
                 alpha=False,
             )
 
             output_path = (
-                output_dir / f"pagina_{index:03d}.png"
+                output_dir / f"pagina_{numero_pagina:03d}.png"
             )
 
             pixmap.save(output_path)

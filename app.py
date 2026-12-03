@@ -50,6 +50,8 @@ def main():
 
     sucessos = 0
     falhas = 0
+    total_comprovantes = 0
+    total_pendencias = 0
 
     for arquivo in arquivos:
         try:
@@ -120,15 +122,8 @@ def main():
     print(f"Documentos encontrados: {len(arquivos)}")
     print(f"Processados: {sucessos}")
     print(f"Com falha: {falhas}")
-    print(
-        f"Comprovantes identificados: "
-        f"{dados_extraidos['quantidade_comprovantes']}"
-    )
-
-    print(
-        f"Pendências de identificação: "
-        f"{dados_extraidos['quantidade_pendencias']}"
-    )
+    print(f"Comprovantes identificados: {total_comprovantes}")
+    print(f"Pendências de identificação: {total_pendencias}")
 
 
 if __name__ == "__main__":

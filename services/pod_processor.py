@@ -13,6 +13,7 @@ from services.proof_extractor import (
     extrair_do_resultado_documento,
     salvar_resultado_json,
 )
+from services.document_validator import validar_resultado_documento
 
 
 class PODProcessor:
@@ -42,6 +43,9 @@ class PODProcessor:
 
         if any(
             comprovante.get("revisar_manualmente", False)
+            or not comprovante.get("validacao", {}).get(
+                "apto_processamento_automatico", False
+            )
             for comprovante in comprovantes
         ):
             return True
@@ -81,7 +85,10 @@ class PODProcessor:
             # 4. Extrai os comprovantes.
             resultado = extrair_do_resultado_documento(leitura)
 
-            # 5. Acrescenta rastreabilidade do e-mail.
+            # 5. Valida os campos independentemente do extrator.
+            resultado = validar_resultado_documento(resultado)
+
+            # 6. Acrescenta rastreabilidade do e-mail.
             resultado["metadados_email"] = {
                 "data_recebimento": (
                     metadados_email["data_recebimento_dt"].isoformat()
@@ -94,14 +101,14 @@ class PODProcessor:
             resultado["sha256"] = leitura.sha256
             resultado["confianca_ocr_media"] = leitura.mean_confidence
 
-            # 6. Salva o resultado em uma pasta identificada pelo hash.
+            # 7. Salva o resultado em uma pasta identificada pelo hash.
             pasta_resultado = self.resultados_dir / leitura.sha256
             caminho_resultado = salvar_resultado_json(
                 resultado,
                 diretorio=pasta_resultado,
             )
 
-            # 7. Decide o destino conforme a necessidade de revisão.
+            # 8. Decide o destino conforme a necessidade de revisão.
             if self._precisa_revisao(resultado):
                 destino, _ = self.file_manager.finalizar_pendente(
                     documento_processado

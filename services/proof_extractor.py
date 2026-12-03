@@ -4,12 +4,170 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-
+from datetime import datetime
 
 def _normalizar(texto: str) -> str:
     """Normaliza espaços sem eliminar as quebras de linha."""
     texto = texto.replace("\r\n", "\n").replace("\r", "\n")
     return re.sub(r"[ \t]+", " ", texto).strip()
+
+
+def _identificar_data_entrega_detalhada(texto: str) -> dict:
+    """
+    Identifica a data efetiva de entrega somente em campos próprios
+    de recebimento.
+
+    Não utiliza datas do cabeçalho, emissão ou previsão.
+    Não completa anos ausentes nem corrige caracteres ambíguos.
+    """
+
+    resultado = {
+        "data_entrega": None,
+        "data_entrega_texto_ocr": None,
+        "data_entrega_status": "ausente",
+    }
+
+    padroes_campos = [
+        r"LOCAL\s+DE\s+ENTREGA",
+        r"DATA\s+DE\s+RECEBIMENTO",
+    ]
+
+    ocorrencias = []
+
+    for padrao in padroes_campos:
+        for match in re.finditer(padrao, texto, re.IGNORECASE):
+            ocorrencias.append(match)
+
+    if not ocorrencias:
+        return resultado
+
+    campo = min(ocorrencias, key=lambda item: item.start())
+
+    trecho = texto[campo.start():]
+
+    limite = re.search(
+        r"ASSINATURA\s+DO\s+RECEBEDOR"
+        r"|IDENTIFICAÇÃO\s+E\s+ASSINATURA",
+        trecho,
+        re.IGNORECASE,
+    )
+
+    if limite:
+        trecho = trecho[:limite.start()]
+
+    trecho = trecho[:350]
+
+    eh_local_entrega = bool(
+        re.search(
+            r"LOCAL\s+DE\s+ENTREGA",
+            campo.group(),
+            re.IGNORECASE,
+        )
+    )
+
+    if eh_local_entrega:
+        match_data = re.search(
+            r"\bDATA\b\s*[:\-]?",
+            trecho,
+            re.IGNORECASE,
+        )
+
+        if match_data:
+            trecho = trecho[match_data.end():]
+        else:
+            texto_apos_campo = texto[campo.end():]
+
+            tem_valor_apos_dois_pontos = bool(
+                re.match(r"\s*:", texto_apos_campo)
+            )
+
+            if tem_valor_apos_dois_pontos:
+                resultado["data_entrega_status"] = "nao_reconhecida"
+
+            return resultado
+
+    else:
+        # Formulário tradicional: DATA DE RECEBIMENTO.
+        trecho = trecho[campo.end() - campo.start():]
+
+    padrao_completo = re.compile(
+        r"(?<!\d)"
+        r"(\d{1,2})"
+        r"\s*[./,\-\s]\s*"
+        r"(\d{1,2})"
+        r"\s*[./,\-\s]\s*"
+        r"(\d{2,4})"
+        r"(?!\d)"
+    )
+
+    data_invalida = None
+
+    for match in padrao_completo.finditer(trecho):
+        dia, mes, ano_original = match.groups()
+        ano = int(ano_original)
+
+        if len(ano_original) == 2:
+            ano += 2000
+
+        try:
+            data = datetime(ano, int(mes), int(dia))
+        except ValueError:
+            data_invalida = match.group(0)
+            continue
+
+        return {
+            "data_entrega": data.strftime("%d/%m/%Y"),
+            "data_entrega_texto_ocr": match.group(0),
+            "data_entrega_status": "identificada",
+        }
+
+    # Se encontrou uma data completa, mas impossível.
+    if data_invalida:
+        resultado.update({
+            "data_entrega_texto_ocr": data_invalida,
+            "data_entrega_status": "invalida",
+        })
+        return resultado
+
+    # Data parcial: dia e mês, sem completar o ano.
+    padrao_incompleto = re.compile(
+        r"(?<!\d)"
+        r"(\d{1,2})"
+        r"\s*[./,\-\s]\s*"
+        r"(\d{1,2})"
+        r"(?!\s*[./,\-\s]\s*\d)"
+        r"(?!\d)"
+    )
+
+    match = padrao_incompleto.search(trecho)
+
+    if match:
+        dia, mes = match.groups()
+
+        try:
+            datetime(2024, int(mes), int(dia))
+
+            resultado.update({
+                "data_entrega_texto_ocr": match.group(0),
+                "data_entrega_status": "incompleta",
+            })
+
+        except ValueError:
+            resultado.update({
+                "data_entrega_texto_ocr": match.group(0),
+                "data_entrega_status": "invalida",
+            })
+
+        return resultado
+
+    resultado["data_entrega_status"] = "nao_reconhecida"
+    return resultado
+
+
+
+def _identificar_data_entrega(texto: str) -> str | None:
+    """Mantém compatibilidade com a interface anterior."""
+    return _identificar_data_entrega_detalhada(texto)["data_entrega"]
 
 
 def _dividir_comprovantes(texto: str) -> list[str]:
@@ -46,7 +204,6 @@ def _dividir_comprovantes(texto: str) -> list[str]:
             segmentos.append(segmento)
 
     return segmentos
-
 
 def _identificar_fretes(texto: str) -> list[str]:
     """Identifica números de frete, inclusive com erros comuns do OCR."""
@@ -147,42 +304,40 @@ def _identificar_data_documento(texto: str) -> str | None:
 
 
 def _eh_comprovante(texto: str) -> bool:
-    """Evita confundir documentos de transporte com comprovantes."""
+    """Identifica POD sem aceitar CT-e por menções incidentais."""
+
+    eh_cte = re.search(
+        r"CONHECIMENTO\s+DE\s+TRANSPORTE"
+        r"|DOCUMENTO\s+AUXILIAR\s+DO\s+CONHECIMENTO"
+        r"|^\s*(?:CT-?E|DACTE)\b",
+        texto,
+        re.IGNORECASE | re.MULTILINE,
+    )
+    if eh_cte:
+        return False
+
+    # O cabeçalho pode vir com ou sem número de página dependendo do OCR.
+    cabecalho_pod = re.search(
+        r"(?im)^\s*[^\r\n]{0,24}?COMPROVANTE\s+DE\s+ENTREGA\b",
+        texto,
+    )
+    if cabecalho_pod:
+        return True
 
     sinais_entrega = re.search(
-        r"COMPROVANTE\s+DE\s+ENTREGA"
-        r"|DADOS\s+DA\s+ENTREGA"
-        r"|TER\s+RECEBIDO\s+NESTA",
+        r"DADOS\s+DA\s+ENTREGA|TER\s+RECEBIDO\s+NESTA",
         texto,
         re.IGNORECASE,
     )
-
     if sinais_entrega:
         return True
 
-    if re.search(
-        r"CONHECIMENTO\s+DE\s+TRANSPORTE"
-        r"|DOCUMENTO\s+AUXILIAR\s+DO\s+CONHECIMENTO"
-        r"|\bCT-?E\b",
-        texto,
-        re.IGNORECASE,
-    ):
-        return False
-
+    # Em páginas nas quais o cabeçalho não foi reconhecido pelo OCR,
+    # a combinação NF + frete é suficiente para análise como POD.
     notas = _identificar_notas_fiscais(texto)
     fretes = _identificar_fretes(texto)
+    return bool(notas and fretes)
 
-    if notas and fretes:
-        return True
-
-    if (
-        re.search(r"ASSINATURA\s+DO\s+RECEBEDOR", texto, re.IGNORECASE)
-        and notas
-        and fretes
-    ):
-        return True
-
-    return False
 
 
 def _extrair_segmento(
@@ -198,6 +353,8 @@ def _extrair_segmento(
     notas = _identificar_notas_fiscais(texto)
     serie = _identificar_serie(texto)
     data_documento = _identificar_data_documento(texto)
+    dados_data_entrega = _identificar_data_entrega_detalhada(texto)
+    data_entrega = dados_data_entrega["data_entrega"]
 
     comprovantes = []
 
@@ -222,11 +379,6 @@ def _extrair_segmento(
         if not serie:
             campos_revisao.append("serie")
 
-        campos_revisao.extend([
-            "data_entrega",
-            "recebedor",
-        ])
-
         comprovantes.append({
             "arquivo_origem": nome_arquivo,
             "pagina": pagina,
@@ -235,7 +387,13 @@ def _extrair_segmento(
             "serie": serie,
             "numero_frete": frete_unico,
             "data_documento": data_documento,
-            "data_entrega": None,
+            "data_entrega": data_entrega,
+            "data_entrega_texto_ocr": dados_data_entrega[
+                "data_entrega_texto_ocr"
+            ],
+            "data_entrega_status": dados_data_entrega[
+                "data_entrega_status"
+            ],
             "recebedor": None,
             "documento_valido": None,
             "revisar_manualmente": bool(campos_revisao),
