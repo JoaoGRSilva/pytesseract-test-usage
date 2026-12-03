@@ -5,7 +5,10 @@ from services.document_reader import (
     DocumentReader,
     DocumentReadError,
 )
-
+from services.proof_extractor import (
+    extrair_do_resultado_documento,
+    salvar_resultado_json,
+)
 
 ROOT = Path(__file__).resolve().parent
 INPUT_DIR = ROOT / "input"
@@ -51,6 +54,21 @@ def main():
     for arquivo in arquivos:
         try:
             resultado = reader.read(arquivo)
+            dados_extraidos = extrair_do_resultado_documento(resultado)
+
+            caminho_json = salvar_resultado_json(dados_extraidos)
+
+            print("\nEXTRAÇÃO ESTRUTURADA")
+            print(f"Comprovantes identificados: {dados_extraidos['quantidade_comprovantes']}")
+            print(f"JSON gerado: {caminho_json}")
+
+            for comprovante in dados_extraidos["comprovantes"]:
+                print(
+                    f"NF: {comprovante['numero_nf']} | "
+                    f"Frete: {comprovante['numero_frete']} | "
+                    f"Série: {comprovante['serie']} | "
+                    f"Revisão: {comprovante['revisar_manualmente']}"
+                )
             sucessos += 1
 
             print("\n" + "=" * 75)
@@ -102,6 +120,15 @@ def main():
     print(f"Documentos encontrados: {len(arquivos)}")
     print(f"Processados: {sucessos}")
     print(f"Com falha: {falhas}")
+    print(
+        f"Comprovantes identificados: "
+        f"{dados_extraidos['quantidade_comprovantes']}"
+    )
+
+    print(
+        f"Pendências de identificação: "
+        f"{dados_extraidos['quantidade_pendencias']}"
+    )
 
 
 if __name__ == "__main__":
