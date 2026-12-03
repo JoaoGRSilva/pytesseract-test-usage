@@ -84,3 +84,122 @@ def test_relatorio_consegue_avaliar_resultado_sem_validacao_previa():
 
     assert relatorio["campos"]["numero_nf"]["validos"] == 1
     assert relatorio["campos"]["data_entrega"]["ausentes"] == 1
+
+
+
+def test_relatorio_classifica_situacao_das_datas():
+    resultado = {
+        "arquivo": "datas.pdf",
+        "comprovantes": [
+            {
+                "numero_nf": "000123456",
+                "data_entrega": "03/12/2026",
+                "data_entrega_status": "identificada",
+            },
+            {
+                "numero_nf": "000123457",
+                "data_entrega": None,
+                "data_entrega_status": "incompleta",
+            },
+            {
+                "numero_nf": "000123458",
+                "data_entrega": None,
+                "data_entrega_status": "invalida",
+            },
+            {
+                "numero_nf": "000123459",
+                "data_entrega": None,
+                "data_entrega_status": "nao_reconhecida",
+            },
+            {
+                "numero_nf": "000123460",
+                "data_entrega": None,
+                "data_entrega_status": "ausente",
+            },
+        ],
+        "pendencias": [],
+    }
+
+    relatorio = gerar_relatorio_qualidade([resultado])
+    datas = relatorio["datas_entrega"]
+
+    assert datas["identificadas"] == 1
+    assert datas["incompletas"] == 1
+    assert datas["invalidas"] == 1
+    assert datas["nao_reconhecidas"] == 1
+    assert datas["ausentes"] == 1
+    assert datas["total_avaliado"] == 5
+    assert datas["campos_com_informacao"] == 4
+
+    assert (
+        datas["percentual_identificacao_sobre_campos_com_informacao"]
+        == 25.0
+    )
+
+    assert datas["percentual_identificacao_sobre_total"] == 20.0
+
+
+def test_relatorio_classifica_datas_por_documento():
+    resultados = [
+        {
+            "arquivo": "documento_1.pdf",
+            "comprovantes": [
+                {
+                    "numero_nf": "000123456",
+                    "data_entrega": "03/12/2026",
+                    "data_entrega_status": "identificada",
+                },
+            ],
+            "pendencias": [],
+        },
+        {
+            "arquivo": "documento_2.pdf",
+            "comprovantes": [
+                {
+                    "numero_nf": "000123457",
+                    "data_entrega": None,
+                    "data_entrega_status": "incompleta",
+                },
+                {
+                    "numero_nf": "000123458",
+                    "data_entrega": None,
+                    "data_entrega_status": "ausente",
+                },
+            ],
+            "pendencias": [],
+        },
+    ]
+
+    relatorio = gerar_relatorio_qualidade(resultados)
+
+    documento_1 = relatorio["documentos"][0]
+    documento_2 = relatorio["documentos"][1]
+
+    assert documento_1["datas_entrega"]["identificadas"] == 1
+    assert documento_2["datas_entrega"]["incompletas"] == 1
+    assert documento_2["datas_entrega"]["ausentes"] == 1
+
+
+def test_relatorio_usa_fallback_para_resultados_antigos():
+    resultado = {
+        "arquivo": "legado.pdf",
+        "comprovantes": [
+            {
+                "numero_nf": "000123456",
+                "data_entrega": "03/12/2026",
+            },
+            {
+                "numero_nf": "000123457",
+                "data_entrega": None,
+            },
+        ],
+        "pendencias": [],
+    }
+
+    relatorio = gerar_relatorio_qualidade([resultado])
+
+    datas = relatorio["datas_entrega"]
+
+    assert datas["identificadas"] == 1
+    assert datas["ausentes"] == 1
+    assert datas["total_avaliado"] == 2
