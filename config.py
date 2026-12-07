@@ -73,3 +73,19 @@ POD_EXCEL_SHEET = "Sheet1"
 POD_EXCEL_TABLE = "tb_canhotos"
 
 POD_EXCEL_BACKUP_DIR = OUTPUT_DIR / "backups"
+
+
+# ============================================================
+# HISTÓRICO DE PROCESSAMENTO
+# ============================================================
+
+POD_DB_PATH = Path(
+    os.getenv(
+        "POD_DB_PATH",
+        str(
+            Path(os.getenv("LOCALAPPDATA", str(BASE_DIR)))
+            / "PODAutomation"
+            / "processing.db"
+        ),
+    )
+)

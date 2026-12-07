@@ -9,3 +9,10 @@ logs/*
 !logs/.gitkeep
 *.py[cod]
 .env
+# Banco local de processamento
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
