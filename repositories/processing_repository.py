@@ -680,3 +680,68 @@ class ProcessingRepository:
         resumo["total"] = sum(resumo.values())
 
         return resumo
+
+
+    def preparar_retomada(self, sha256: str) -> str | None:
+        """
+        Restaura a etapa persistida.
+
+        Deve ser chamado sob o bloqueio exclusivo da integração.
+        """
+        sha256 = self._validar_sha256(sha256)
+
+        with self._conectar() as conexao:
+            conexao.execute("BEGIN IMMEDIATE")
+
+            registro = conexao.execute(
+                "SELECT * FROM documentos WHERE sha256 = ?",
+                (sha256,),
+            ).fetchone()
+
+            if registro is None:
+                raise ProcessingRepositoryError(
+                    "Documento não registrado."
+                )
+
+            if registro["status"] in self.STATUS_FINAIS:
+                return None
+
+            if registro["excel_registrado"]:
+                if (
+                    not registro["caminho_publicado"]
+                    or not registro["caminho_resultado"]
+                ):
+                    raise ProcessingRepositoryError(
+                        "Histórico de Excel inconsistente."
+                    )
+
+                etapa = "registrado_excel"
+
+            elif registro["caminho_publicado"]:
+                if not registro["caminho_resultado"]:
+                    raise ProcessingRepositoryError(
+                        "Publicação sem resultado salvo."
+                    )
+
+                etapa = "publicado"
+
+            elif registro["caminho_resultado"]:
+                etapa = "extraido"
+
+            else:
+                etapa = "processando"
+
+            conexao.execute(
+                """
+                UPDATE documentos
+                SET
+                    status = ?,
+                    tentativas = tentativas + 1,
+                    atualizado_em = ?,
+                    erro = NULL
+                WHERE sha256 = ?
+                """,
+                (etapa, self._agora(), sha256),
+            )
+
+            return etapa

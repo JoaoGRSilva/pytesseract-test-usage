@@ -16,3 +16,9 @@ logs/*
 *.db-shm
 *.sqlite
 *.sqlite3
+
+
+# Ambiente local de integração
+sandbox_pod/
+
+input/gabarito_datas.csv

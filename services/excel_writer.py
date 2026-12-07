@@ -66,19 +66,44 @@ class ExcelWriter:
 
     @staticmethod
     def _data(valor):
+        from datetime import date
+
         if not valor:
             return None
 
         if isinstance(valor, datetime):
             return valor.date()
 
+        if isinstance(valor, date):
+            return valor
+
+        texto = str(valor).strip()
+
         try:
             return datetime.fromisoformat(
-                str(valor).replace("Z", "+00:00")
+                texto.replace("Z", "+00:00")
             ).date()
 
-        except (ValueError, TypeError):
-            return None
+        except ValueError:
+            pass
+
+        formatos = (
+            "%d/%m/%Y",
+            "%d/%m/%y",
+            "%d-%m-%Y",
+            "%d.%m.%Y",
+        )
+
+        for formato in formatos:
+            try:
+                return datetime.strptime(
+                    texto, formato
+                ).date()
+
+            except ValueError:
+                continue
+
+        return None
 
     @staticmethod
     def _normalizar_identificador(valor) -> str:
@@ -204,6 +229,7 @@ class ExcelWriter:
 
         return chaves
 
+
     def _montar_linha(
         self,
         comprovante: dict,
@@ -211,13 +237,49 @@ class ExcelWriter:
         link_comprovante: str,
     ) -> list:
 
-        metadados = resultado.get(
-            "metadados_email", {}
+        metadados = resultado.get("metadados_email", {})
+        validacao = comprovante.get("validacao", {})
+
+        data_recebimento = self._data(
+            metadados.get("data_recebimento")
         )
 
-        validacao = comprovante.get(
-            "validacao", {}
+        data_entrega = self._data(
+            comprovante.get("data_entrega")
         )
+
+        status_data = comprovante.get(
+            "data_entrega_status"
+        )
+
+        motivo_data = None
+
+        if status_data == "incompleta":
+            motivo_data = "Data da entrega incompleta"
+
+        elif status_data == "invalida":
+            motivo_data = "Data da entrega inválida"
+
+        elif status_data == "nao_reconhecida":
+            motivo_data = "Data da entrega não reconhecida"
+
+        elif status_data == "ausente":
+            motivo_data = "Data da entrega ausente"
+
+        elif data_entrega is None:
+            motivo_data = "Data da entrega ausente ou inválida"
+
+        elif (
+            data_recebimento is not None
+            and data_entrega > data_recebimento
+        ):
+            motivo_data = (
+                "Data da entrega posterior ao "
+                "recebimento do comprovante"
+            )
+
+        if motivo_data:
+            data_entrega = None
 
         revisar = (
             comprovante.get(
@@ -226,7 +288,10 @@ class ExcelWriter:
             or not validacao.get(
                 "apto_processamento_automatico", False
             )
+            or motivo_data is not None
         )
+
+        motivos = []
 
         campos_ausentes = validacao.get(
             "campos_ausentes", []
@@ -235,8 +300,6 @@ class ExcelWriter:
         campos_invalidos = validacao.get(
             "campos_invalidos", []
         )
-
-        motivos = []
 
         if campos_ausentes:
             motivos.append(
@@ -250,7 +313,10 @@ class ExcelWriter:
                 + ", ".join(campos_invalidos)
             )
 
-        if revisar:
+        if motivo_data:
+            motivos.append(motivo_data)
+
+        if revisar and not motivos:
             motivos.append(
                 "Necessária conferência manual"
             )
@@ -258,6 +324,7 @@ class ExcelWriter:
         qualidade = (
             "Completa"
             if validacao.get("completo")
+            and motivo_data is None
             else "Parcial"
         )
 
@@ -275,30 +342,18 @@ class ExcelWriter:
             ocorrencia_excel = None
 
         return [
-            self._data(
-                metadados.get("data_recebimento")
-            ),
-            self._texto(
-                comprovante.get("numero_nf")
-            ),
-            self._texto(
-                comprovante.get("serie")
-            ),
-            self._texto(
-                comprovante.get("numero_frete")
-            ),
-            self._data(
-                comprovante.get("data_entrega")
-            ),
-            self._texto(
-                comprovante.get("recebedor")
-            ),
+            data_recebimento,
+            self._texto(comprovante.get("numero_nf")),
+            self._texto(comprovante.get("serie")),
+            self._texto(comprovante.get("numero_frete")),
+            data_entrega,
+            self._texto(comprovante.get("recebedor")),
             qualidade,
             "Pendente" if revisar else "Automática",
-            "; ".join(motivos) or None,
+            "; ".join(motivos) if motivos else None,
             ocorrencia_excel,
-            comprovante.get("tipo_ocorrencia"),
-            comprovante.get("ocorrencia_descricao"),
+            self._texto(comprovante.get("tipo_ocorrencia")),
+            self._texto(comprovante.get("ocorrencia_descricao")),
             "Pendente",
             link_comprovante,
         ]
@@ -553,3 +608,17 @@ class ExcelWriter:
         finally:
             if workbook is not None:
                 workbook.close()
+
+    def precisa_conferencia(
+        self,
+        comprovante: dict,
+        resultado: dict,
+    ) -> bool:
+        """Aplica a mesma regra usada na coluna Conferência."""
+        linha = self._montar_linha(
+            comprovante,
+            resultado,
+            "",
+        )
+
+        return linha[7] == "Pendente"

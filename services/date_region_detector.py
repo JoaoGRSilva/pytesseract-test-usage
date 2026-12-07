@@ -9,7 +9,7 @@ from pathlib import Path
 import pytesseract
 from PIL import Image
 from pytesseract import Output, TesseractError
-
+from PIL import Image, ImageOps
 from services.ocr_engine import OCREngine, OCREngineError
 
 
@@ -743,10 +743,21 @@ class DateRegionDetector:
             )
 
         try:
+
             with Image.open(path) as original:
-                image = self.ocr.preprocess(
+
+                imagem_original = ImageOps.exif_transpose(
                     original
+                ).convert("RGB")
+
+                image = self.ocr.preprocess(
+                    imagem_original
                 ).copy()
+
+                imagem_colorida = imagem_original.resize(
+                    image.size,
+                    Image.Resampling.LANCZOS,
+                )
 
         except OSError as exc:
             raise OCREngineError(
@@ -783,7 +794,7 @@ class DateRegionDetector:
             if x1 <= x0 or y1 <= y0:
                 continue
 
-            crop = image.crop(bbox)
+            crop = imagem_colorida.crop(bbox)
 
             crop_path = (
                 self.output_dir

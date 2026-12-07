@@ -22,16 +22,23 @@ class PODProcessor:
         file_manager: FileManager | None = None,
         document_reader: DocumentReader | None = None,
         resultados_dir: Path = POD_RESULTADOS_DIR,
+        integracao=None,
     ):
         self.file_manager = file_manager or FileManager()
-        self.document_reader = document_reader or DocumentReader(
-            render_dir="output/rendered",
-            ocr_enabled=True,
-            ocr_language="por",
-            render_dpi=300,
-            ocr_text_dir="output/ocr",
+
+        self.document_reader = (
+            document_reader
+            or DocumentReader(
+                render_dir="output/rendered",
+                ocr_enabled=True,
+                ocr_language="por",
+                render_dpi=300,
+                ocr_text_dir="output/ocr",
+            )
         )
+
         self.resultados_dir = Path(resultados_dir)
+        self.integracao = integracao
 
     @staticmethod
     def _precisa_revisao(resultado: dict) -> bool:
@@ -60,8 +67,11 @@ class PODProcessor:
         ]
 
         return bool(pendencias_relevantes)
-
+    
     def processar_documento(self, documento: str | Path) -> dict:
+        if self.integracao is not None:
+            return self.integracao.processar(self, documento)
+
         documento = Path(documento)
         documento_processado = None
 

@@ -469,3 +469,27 @@ def test_nao_duplica_nf_sem_serie(
     assert primeiro["inseridos"] == 1
     assert segundo["inseridos"] == 0
     assert segundo["duplicados"] == 1
+
+@pytest.mark.parametrize(
+    "valor",
+    [
+        "03/12/2026",
+        "2026-12-03",
+        "03/12/26",
+        "03-12-2026",
+        "03.12.2026",
+    ],
+)
+def test_converte_formatos_de_data(valor):
+
+    assert (
+        ExcelWriter._data(valor)
+        == datetime(2026, 12, 3).date()
+    )
+
+
+def test_nao_aceita_data_invalida():
+
+    assert ExcelWriter._data(
+        "31/02/2026"
+    ) is None
