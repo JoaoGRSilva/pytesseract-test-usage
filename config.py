@@ -56,3 +56,20 @@ POD_EXTENSOES_SUPORTADAS = {
 # Tempo mínimo desde a última alteração para considerar
 # que o OneDrive terminou de sincronizar o arquivo.
 POD_TEMPO_ESTABILIDADE_SEGUNDOS = 30
+
+
+# ============================================================
+# CONTROLE EXCEL
+# ============================================================
+
+POD_EXCEL_PATH = Path(
+    os.getenv(
+        "POD_EXCEL_PATH",
+        str(INPUT_DIR / "Controle_teste.xlsx"),
+    )
+)
+
+POD_EXCEL_SHEET = "Sheet1"
+POD_EXCEL_TABLE = "tb_canhotos"
+
+POD_EXCEL_BACKUP_DIR = OUTPUT_DIR / "backups"
