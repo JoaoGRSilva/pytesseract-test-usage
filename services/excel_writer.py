@@ -3,6 +3,10 @@ from __future__ import annotations
 
 import os
 import shutil
+import re
+import config
+import logging
+from datetime import timedelta
 import tempfile
 
 from copy import copy
@@ -176,6 +180,47 @@ class ExcelWriter:
         )
 
         return destino
+
+    def _backups_vencidos(self, agora=None):
+        """Usa a data do nome porque copy2 preserva a data do Excel original."""
+        if not self.backup_dir.is_dir() or self.backup_dir.is_symlink():
+            return []
+        if getattr(self.backup_dir, "is_junction", lambda: False)():
+            return []
+        limite = (agora or datetime.now()) - timedelta(days=config.POD_BACKUP_DIAS)
+        prefixo = self.caminho_excel.stem + "_"
+        candidatos = []
+        for item in self.backup_dir.iterdir():
+            if not item.name.startswith(prefixo) or item.suffix != ".xlsx":
+                continue
+            marca = item.stem[len(prefixo):]
+            if not re.fullmatch(r"[0-9]{8}_[0-9]{6}_[0-9]{6}", marca):
+                continue
+            if item.is_symlink() or not item.is_file() or item.samefile(self.caminho_excel):
+                continue
+            try:
+                criado = datetime.strptime(marca, "%Y%m%d_%H%M%S_%f")
+            except ValueError:
+                continue
+            candidatos.append((criado, item))
+        candidatos.sort(reverse=True)
+        return [p for data, p in candidatos[config.POD_BACKUP_MINIMO:] if data < limite]
+
+    def _aplicar_retencao(self, atual):
+        if not config.POD_LIMPAR_BACKUPS:
+            return
+        try:
+            removidos = 0
+            for item in self._backups_vencidos():
+                if item != atual and not item.is_symlink():
+                    item.unlink()
+                    removidos += 1
+            config.pod_logger().info("backups_removidos=%d", removidos)
+        except OSError as exc:
+            # A gravação do Excel já ocorreu. Não repetir a operação.
+            logging.getLogger("pod.operacao").warning(
+                "retencao_incompleta tipo=%s", type(exc).__name__
+            )
 
     def _gerar_chave(
         self,
@@ -588,6 +633,7 @@ class ExcelWriter:
                 self._salvar_atomicamente(
                     workbook
                 )
+                self._aplicar_retencao(backup)
 
             return {
                 "inseridos": inseridos,

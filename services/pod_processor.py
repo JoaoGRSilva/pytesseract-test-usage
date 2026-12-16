@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import config
 
 from config import (
     POD_RESULTADOS_DIR,
@@ -69,6 +70,20 @@ class PODProcessor:
         return bool(pendencias_relevantes)
     
     def processar_documento(self, documento: str | Path) -> dict:
+        if not config.POD_PRODUCAO:
+            return self._processar(documento)
+        log = config.pod_logger()
+        log.info("processamento_iniciado")
+        try:
+            retorno = self._processar(documento)
+        except Exception as exc:
+            log.error("processamento_falhou tipo=%s", type(exc).__name__)
+            raise
+        registrar = log.info if retorno.get("sucesso") else log.error
+        registrar("processamento_finalizado status=%s", retorno.get("status"))
+        return retorno
+
+    def _processar(self, documento: str | Path) -> dict:
         if self.integracao is not None:
             return self.integracao.processar(self, documento)
 

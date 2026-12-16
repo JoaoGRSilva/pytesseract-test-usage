@@ -17,7 +17,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from services.date_region_detector import DateRegionDetector
+from laboratorio.date_region_detector_v3 import (
+    DateRegionDetectorV3 as DateRegionDetector,
+)
 
 
 EXTENSOES_SUPORTADAS = {".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff"}
@@ -251,7 +253,7 @@ def main():
 
     parser.add_argument(
         "--saida",
-        default="output/date_regions",
+        default="output/date_regions_v3",
         help="Pasta onde serão salvos os recortes e o relatório.",
     )
 

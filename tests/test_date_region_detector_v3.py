@@ -1,5 +1,5 @@
 
-from services.date_region_detector_v3 import (
+from laboratorio.date_region_detector_v3 import (
     DateRegionDetectorV3,
 )
 

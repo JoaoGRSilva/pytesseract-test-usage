@@ -52,6 +52,9 @@ def main():
     print(f"Documentos avaliados: {relatorio['total_documentos']}")
     print(f"Comprovantes: {relatorio['total_comprovantes']}")
     print(f"Pendências: {relatorio['total_pendencias']}")
+    print(f"Elegíveis para o Excel: {relatorio['total_elegiveis_excel']}")
+    print(f"Sem NF elegível: {relatorio['total_nao_elegiveis_excel']}")
+    print(f"Conferência pendente no Excel: {relatorio['total_conferencia_pendente_excel']}")
     print(f"Aptos automaticamente: {relatorio['total_aptos_automaticamente']}")
     print(f"Relatório salvo em: {args.saida}")
 

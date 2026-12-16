@@ -18,7 +18,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 sys.path.insert(0, str(BASE_DIR))
 
-from services.image_processor import ImageProcessor
+from laboratorio.image_processor import ImageProcessor
 from services.ocr_engine import OCREngine
 
 

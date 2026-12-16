@@ -1,7 +1,7 @@
 
 from __future__ import annotations
 
-from services.date_region_detector import (
+from laboratorio.date_region_detector import (
     DateRegionDetector,
 )
 

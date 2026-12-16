@@ -6,6 +6,28 @@ from PIL import Image
 
 from services.document_reader import DocumentReader, DocumentReadError
 
+import config
+
+
+@pytest.fixture(autouse=True)
+def configurar_modo_desenvolvimento(monkeypatch):
+    """
+    Garante que os testes do leitor que verificam arquivos
+    renderizados utilizem o modo desenvolvimento.
+    """
+
+    monkeypatch.setattr(
+        config,
+        "POD_PRODUCAO",
+        False,
+    )
+
+    monkeypatch.setattr(
+        config,
+        "POD_MODO",
+        "desenvolvimento",
+    )
+
 
 def test_le_imagem_png(tmp_path):
     arquivo = tmp_path / "comprovante.png"

@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import hashlib
+from copy import copy
+from tempfile import TemporaryDirectory
+import config
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -73,6 +76,28 @@ class DocumentReader:
         return digest.hexdigest()
 
     def read(self, file_path: str | Path) -> DocumentReadResult:
+        if not config.POD_PRODUCAO:
+            return self._ler_arquivo(file_path)
+
+        log = config.pod_logger()
+        try:
+            config.POD_TEMP_DIR.mkdir(parents=True, exist_ok=True)
+            with TemporaryDirectory(prefix="pod-", dir=config.POD_TEMP_DIR) as pasta:
+                leitor = copy(self)
+                leitor.render_dir = Path(pasta) / "rendered"
+                leitor.ocr_text_dir = Path(pasta) / "ocr"
+                resultado = leitor._ler_arquivo(file_path)
+                resultado.rendered_pages = []
+                resultado.ocr_text_path = None
+        except Exception as exc:
+            log.error("falha_leitura tipo=%s", type(exc).__name__)
+            if isinstance(exc, OSError):
+                raise DocumentReadError("Erro no diretório temporário local.") from exc
+            raise
+        log.info("leitura_ok paginas=%s", resultado.page_count)
+        return resultado
+
+    def _ler_arquivo(self, file_path: str | Path) -> DocumentReadResult:
         path = Path(file_path)
 
         if not path.exists() or not path.is_file():
@@ -306,7 +331,7 @@ class DocumentReader:
         sha256: str,
         page_results: list[dict],
     ) -> str | None:
-        if not page_results:
+        if config.POD_PRODUCAO or not page_results:
             return None
 
         output_dir = self.ocr_text_dir / sha256

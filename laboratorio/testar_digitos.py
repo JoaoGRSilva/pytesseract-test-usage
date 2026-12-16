@@ -21,8 +21,8 @@ BASE = Path(__file__).resolve().parent.parent
 
 sys.path.insert(0, str(BASE))
 
-from services.digit_recognizer import DigitRecognizer
-from services.date_digit_segmenter import (
+from laboratorio.digit_recognizer import DigitRecognizer
+from laboratorio.date_digit_segmenter import (
     DateDigitSegmenter,
 )
 

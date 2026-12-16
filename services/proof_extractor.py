@@ -428,6 +428,41 @@ def extrair_comprovantes(
     return comprovantes
 
 
+def _recuperar_nf(leitura, pendencias):
+    """Só sugere NFs para imagens sem registros. Não vincula fretes por posição."""
+    import os
+
+    caminho = getattr(leitura, "file_path", None)
+    if not caminho or Path(caminho).suffix.lower() not in {".png", ".jpg", ".jpeg"}:
+        return None
+    if any(p.get("motivo") == "documento_de_transporte" for p in pendencias):
+        return None
+    if os.getenv("POD_RECUPERAR_NF", "1") != "1":
+        return None
+
+    dados = {"status": "sem_sugestao", "revisar_manualmente": True,
+             "nfs_candidatas": [], "regioes": []}
+    try:
+        from services.receipt_recovery import ReceiptRecovery
+        motor = ReceiptRecovery(language=os.getenv("POD_IDIOMA_RECUPERACAO", "eng"))
+        leitura_extra = motor.recuperar(caminho)
+        dados.update(leitura_extra.to_dict())
+        numeros = []
+        for regiao in leitura_extra.regioes:
+            nf = regiao.sugestao_nf
+            if (regiao.motivo == "leituras_concordantes"
+                    and isinstance(nf, str) and re.fullmatch(r"[0-9]{9}", nf)
+                    and nf != "000000000" and nf not in numeros):
+                numeros.append(nf)
+        if numeros:
+            dados["status"] = "aguardando_conferencia"
+            dados["nfs_candidatas"] = numeros
+    except Exception as exc:
+        # Falha da leitura auxiliar não invalida o diagnóstico do OCR principal.
+        dados.update(status="erro", tipo_erro=type(exc).__name__, erro=str(exc)[:300])
+    return dados
+
+
 def extrair_do_resultado_documento(resultado) -> dict:
     comprovantes = []
     pendencias = []
@@ -472,13 +507,18 @@ def extrair_do_resultado_documento(resultado) -> dict:
             if pendencia:
                 pendencias.append(pendencia)
 
-    return {
+    dados = {
         "arquivo": resultado.filename,
         "quantidade_comprovantes": len(comprovantes),
         "quantidade_pendencias": len(pendencias),
         "comprovantes": comprovantes,
         "pendencias": pendencias,
     }
+    if not comprovantes:
+        recuperacao = _recuperar_nf(resultado, pendencias)
+        if recuperacao is not None:
+            dados["recuperacao_nf"] = recuperacao
+    return dados
 
 
 def salvar_resultado_json(

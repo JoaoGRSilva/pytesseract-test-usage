@@ -1,7 +1,7 @@
 
 from PIL import Image
 
-from services.date_region_detector import DateRegionDetector
+from laboratorio.date_region_detector import DateRegionDetector
 
 
 def criar_detector(tmp_path):

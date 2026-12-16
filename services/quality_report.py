@@ -5,6 +5,10 @@ import json
 from collections import Counter
 from pathlib import Path
 
+from services.document_validator import validar_comprovante
+from services.excel_writer import ExcelWriter
+from services.pod_integration import PODIntegration
+
 
 CAMPOS = (
     "numero_nf",
@@ -75,27 +79,26 @@ def gerar_relatorio_qualidade(resultados, caminho_saida=None):
     datas_entrega = Counter()
     documentos = []
 
+    # Simula a conferência sem abrir ou gravar a planilha.
+    writer = ExcelWriter()
     for resultado in resultados:
         comprovantes = resultado.get("comprovantes", [])
-        quantidade_revisao = 0
         quantidade_aptos = 0
         datas_documento = Counter()
+        registros = []
+        for original in comprovantes:
+            comprovante = dict(original)
+            validacao = original.get("validacao") or validar_comprovante(original)
+            comprovante["validacao"] = validacao
+            registros.append(comprovante)
 
-        for comprovante in comprovantes:
-            validacao = comprovante.get("validacao") or {}
-            status_campos = validacao.get("campos", {})
-            precisa_revisao = bool(
-                comprovante.get("revisar_manualmente")
-            )
-
-            if precisa_revisao:
-                quantidade_revisao += 1
-
-            if (
-                validacao.get("apto_processamento_automatico")
-                and not precisa_revisao
-            ):
+        elegiveis = PODIntegration._elegiveis({"comprovantes": registros})
+        for comprovante in elegiveis:
+            if not writer.precisa_conferencia(comprovante, resultado):
                 quantidade_aptos += 1
+
+        for comprovante in registros:
+            status_campos = comprovante["validacao"].get("campos", {})
 
             for campo in CAMPOS:
                 status = status_campos.get(campo)
@@ -118,7 +121,10 @@ def gerar_relatorio_qualidade(resultados, caminho_saida=None):
             "arquivo": resultado.get("arquivo"),
             "comprovantes": len(comprovantes),
             "pendencias": len(resultado.get("pendencias", [])),
-            "comprovantes_revisao": quantidade_revisao,
+            "comprovantes_revisao": len(registros) - quantidade_aptos,
+            "elegiveis_excel": len(elegiveis),
+            "nao_elegiveis_excel": len(registros) - len(elegiveis),
+            "conferencia_pendente_excel": len(elegiveis) - quantidade_aptos,
             "comprovantes_aptos_automaticamente": quantidade_aptos,
             "datas_entrega": _gerar_metricas_datas(datas_documento),
         })
@@ -165,6 +171,16 @@ def gerar_relatorio_qualidade(resultados, caminho_saida=None):
         "total_aptos_automaticamente": sum(
             documento["comprovantes_aptos_automaticamente"]
             for documento in documentos
+        ),
+        "total_elegiveis_excel": sum(d["elegiveis_excel"] for d in documentos),
+        "total_nao_elegiveis_excel": sum(d["nao_elegiveis_excel"] for d in documentos),
+        "total_conferencia_pendente_excel": sum(
+            d["conferencia_pendente_excel"] for d in documentos
+        ),
+        "criterio": (
+            "Aptos automaticamente são registros elegíveis com conferência automática "
+            "no Excel. Revisão inclui os inelegíveis e os pendentes de conferência. "
+            "Simulação anterior à deduplicação e sem confirmação de lançamento."
         ),
         "campos": campos,
         "datas_entrega": _gerar_metricas_datas(datas_entrega),

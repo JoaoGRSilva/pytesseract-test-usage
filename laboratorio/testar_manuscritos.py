@@ -14,7 +14,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 sys.path.insert(0, str(BASE_DIR))
 
-from services.handwriting_engine import (
+from laboratorio.handwriting_engine import (
     HandwritingEngine,
 )
 

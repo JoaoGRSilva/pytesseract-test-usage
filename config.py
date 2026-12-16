@@ -89,3 +89,40 @@ POD_DB_PATH = Path(
         ),
     )
 )
+
+# Bloco 01. Variáveis de ambiente são lidas ao iniciar o processo.
+import tempfile
+import logging
+from logging.handlers import RotatingFileHandler
+
+POD_MODO = os.getenv("POD_MODO", "desenvolvimento").strip().lower()
+if POD_MODO not in {"desenvolvimento", "producao"}:
+    raise ValueError("POD_MODO deve ser desenvolvimento ou producao.")
+
+POD_PRODUCAO = POD_MODO == "producao"
+POD_LOCAL_DIR = Path(os.getenv("LOCALAPPDATA") or tempfile.gettempdir()) / "PODAutomation"
+POD_TEMP_DIR = POD_LOCAL_DIR / "temp"
+POD_LOG_DIR = POD_LOCAL_DIR / "logs"
+POD_LOG_BYTES = 2 * 1024 * 1024
+POD_LOG_COPIAS = 5
+POD_BACKUP_DIAS = int(os.getenv("POD_BACKUP_DIAS", "30"))
+POD_BACKUP_MINIMO = int(os.getenv("POD_BACKUP_MINIMO", "10"))
+POD_LIMPAR_BACKUPS = POD_PRODUCAO and os.getenv("POD_LIMPAR_BACKUPS") == "1"
+if min(POD_BACKUP_DIAS, POD_BACKUP_MINIMO) < 1:
+    raise ValueError("Dias e quantidade mínima de backups devem ser positivos.")
+
+
+def pod_logger():
+    """Log local com rotação para a instância de processamento."""
+    logger = logging.getLogger("pod.operacao")
+    if not logger.handlers:
+        POD_LOG_DIR.mkdir(parents=True, exist_ok=True)
+        handler = RotatingFileHandler(
+            POD_LOG_DIR / "operacao.log", maxBytes=POD_LOG_BYTES,
+            backupCount=POD_LOG_COPIAS, encoding="utf-8", delay=True,
+        )
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+        logger.addHandler(handler)
+        logger.setLevel(logging.INFO)
+        logger.propagate = False
+    return logger
