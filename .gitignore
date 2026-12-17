@@ -103,3 +103,41 @@ Desktop.ini
 /build/
 /dist/
 *.exe
+
+
+# Ambiente Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# Testes
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Dados operacionais
+input/
+output/
+logs/
+sandbox_pod/
+experiments/
+
+# Backups e instaladores temporários
+.backup_pod*/
+aplicar_bloco*.py
+
+# Configurações locais
+.env
+*.log
+*.log.*
+~$*
+
+# Arquivos locais de controle
+*.sqlite
+*.sqlite3
+*.db
+
+# Distribuição futura
+build/
+dist/

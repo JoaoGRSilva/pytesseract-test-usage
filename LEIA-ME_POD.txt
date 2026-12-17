@@ -1,0 +1,19 @@
+Plano B POD | Conferência no relatório
+
+Faça uma cópia de services/quality_report.py e scripts/avaliar_amostras.py.
+Extraia o pacote na raiz do projeto mantendo as subpastas.
+A atualização substitui esses dois arquivos e inclui um teste novo.
+O relatório de referência das 10 amostras está na pasta referencia.
+
+Na raiz, com o ambiente virtual ativo, execute
+python -m pytest tests/test_quality_report.py tests/test_conferencia_relatorio.py tests/test_document_validator.py -v
+python scripts/avaliar_amostras.py --entrada output/reprocessed --saida output/quality/relatorio_conferencia.json
+
+A avaliação lê JSONs diretamente na pasta de entrada. Não abre a planilha,
+não executa OCR e não move documentos. Não execute app.py para este teste.
+A contagem é anterior à deduplicação. Uma NF elegível permite criar uma
+linha no Excel. A coluna Conferência pode continuar pendente nessa linha.
+O frete continua opcional no fluxo atual. O relatório não altera a decisão
+de destino do processador. As pendências documentais são contadas à parte.
+Quando os metadados do e-mail estão ausentes, não é possível comparar
+a data da entrega com a data de recebimento do e-mail.
